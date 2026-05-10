@@ -1,0 +1,14 @@
+# Ignore the secrets file
+.env
+
+# Ignore Python's internal temporary folders
+__pycache__/
+*.pyc
+
+# Ignore local virtual environments
+venv/
+env/
+
+# Ignore local logs or error files
+*.txt
+*.log

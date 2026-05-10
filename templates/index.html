@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Abyssinia IT Portal</title>
+    <style>
+        :root { --bg: #0b1120; --side: #0f172a; --card: #1e293b; --amber: #f59e0b; --red: #ef4444; --text: #f8fafc; }
+        body { font-family: sans-serif; background: var(--bg); color: var(--text); margin: 0; display: flex; }
+        .sidebar { width: 220px; height: 100vh; background: var(--side); border-right: 1px solid #334155; position: fixed; padding: 20px; }
+        .nav-item { padding: 12px; margin-bottom: 8px; cursor: pointer; border-radius: 8px; color: #94a3b8; }
+        .nav-item.active { background: var(--amber); color: #0f172a; font-weight: bold; }
+        .content { margin-left: 220px; padding: 30px; width: calc(100% - 220px); }
+        .panel { background: var(--card); border-radius: 12px; padding: 20px; border: 1px solid #334155; margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #334155; font-size: 0.85rem; }
+        .badge { padding: 4px 8px; border-radius: 10px; font-weight: bold; font-size: 0.75rem; }
+        .badge-red { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid var(--red); }
+        textarea { width: 100%; height: 80px; background: #0f172a; color: white; border: 1px solid #334155; border-radius: 8px; padding: 10px; }
+        button { background: var(--amber); color: #0f172a; border: none; padding: 10px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <h2 style="color:var(--amber)">ABYSSINIA</h2>
+        <div class="nav-item active" id="nav-dash" onclick="showSection('dash')">Dashboard</div>
+        <div class="nav-item" id="nav-list" onclick="showSection('list')">Pending Cases</div>
+        <div class="nav-item" id="nav-ping" onclick="showSection('ping')">Ping Tool</div>
+    </div>
+
+    <div class="content">
+        <div id="section-dash">
+            <div class="panel">
+                <h3>Total Open Cases: <span id="stat-total" style="color:var(--amber)">Loading...</span></h3>
+                <p id="conn-msg" style="color:var(--red); font-size: 0.8rem; display:none;">⚠️ Connection Slow. Still fetching...</p>
+            </div>
+            <div class="panel">
+                <h3>Open Cases by District</h3>
+                <table>
+                    <thead><tr><th>District</th><th>Count</th></tr></thead>
+                    <tbody id="district-rows"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="section-list" style="display:none">
+            <div class="panel">
+                <h3>Live Pending List</h3>
+                <table>
+                    <thead><tr><th>Call ID</th><th>TID</th><th>District</th><th>Fault</th><th>Aging</th></tr></thead>
+                    <tbody id="main-rows"><tr><td colspan="5">Fetching data from Google Sheets...</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="section-ping" style="display:none">
+            <div class="panel">
+                <h3>Ping Utility</h3>
+                <textarea id="ping-input" placeholder="Paste TIDs here (one per line)..."></textarea><br>
+                <button onclick="runBatchPing()">Run Check</button>
+                <table style="margin-top:20px">
+                    <thead><tr><th>TID</th><th>IP Address</th><th>Status</th></tr></thead>
+                    <tbody id="ping-results"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function loadDashboard() {
+            const totalEl = document.getElementById('stat-total');
+            const connMsg = document.getElementById('conn-msg');
+            try {
+                const res = await fetch('/api/stats');
+                const data = await res.json();
+                totalEl.innerText = data.total;
+                connMsg.style.display = data.total === 0 ? "block" : "none";
+                
+                document.getElementById('district-rows').innerHTML = Object.entries(data.districts).map(([n, c]) => 
+                    `<tr><td>${n}</td><td><span class="badge" style="background:#334155">${c} Cases</span></td></tr>`).join('');
+            } catch (e) {
+                totalEl.innerText = "Error Connecting";
+            }
+        }
+
+        async function loadList() {
+            const tbody = document.getElementById('main-rows');
+            try {
+                const res = await fetch('/api/data/pending');
+                const data = await res.json();
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--red)">No Data. Check your internet/VPN connection.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = data.map(item => `
+                    <tr>
+                        <td>${item.callId}</td>
+                        <td style="color:var(--amber); font-weight:bold;">${item.tid}</td>
+                        <td>${item.district}</td>
+                        <td>${item.fault}</td>
+                        <td><span class="badge ${item.days >= 3 ? 'badge-red' : ''}">${item.days} Days</span></td>
+                    </tr>`).join('');
+            } catch (e) {
+                tbody.innerHTML = '<tr><td colspan="5">Error loading list.</td></tr>';
+            }
+        }
+
+        async function runBatchPing() {
+            const input = document.getElementById('ping-input').value;
+            const tids = input.split('\n').map(t => t.trim()).filter(t => t !== "");
+            const results = document.getElementById('ping-results');
+            results.innerHTML = "";
+            for (let tid of tids) {
+                const row = document.createElement('tr');
+                row.innerHTML = `<td>${tid}</td><td>Searching...</td><td><span class="badge">Checking</span></td>`;
+                results.appendChild(row);
+                const res = await fetch(`/api/ping/${tid}`);
+                const data = await res.json();
+                row.innerHTML = `<td>${tid}</td><td>${data.ip}</td><td><span class="badge">${data.status}</span></td>`;
+            }
+        }
+
+        function showSection(type) {
+            ['dash', 'list', 'ping'].forEach(s => document.getElementById('section-' + s).style.display = s === type ? 'block' : 'none');
+            ['dash', 'list', 'ping'].forEach(n => document.getElementById('nav-' + n).classList.toggle('active', n === type));
+            if(type === 'dash') loadDashboard(); else if(type === 'list') loadList();
+        }
+
+        window.onload = loadDashboard;
+    </script>
+</body>
+</html>
